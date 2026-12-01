@@ -54,6 +54,25 @@ class Integration(unittest.TestCase):
     def test_slug_qr(self):
         self.assertEqual(slug("Đặng Văn A"),"Dang_Van_A")
         self.assertTrue(qr_png("https://example.org").startswith("iVBOR"))
+    def test_config_reset(self):
+        admin = {"X-Admin":self.server.admin}
+        self.assertEqual(self.post("/api/config",{"ip":"127.0.0.1","mode":"home","org":"Home"})[0],403)
+        _,j=self.post("/api/new",headers=admin)
+        h={"X-Session":j["url"].split("#")[1]}
+        self.assertEqual(self.post("/api/config",{"ip":"8.8.8.8","mode":"home","org":"Home"},admin)[0],400)
+        code,c=self.post("/api/config",{"ip":"127.0.0.1","mode":"home","org":"Home"},admin)
+        self.assertEqual(code,200)
+        self.assertEqual(c["mode"],"home")
+        self.assertEqual(self.post("/api/start",{"name":"X"},h)[0],403)
+        marker=Path(self.tmp.name)/"keep.txt"
+        marker.write_text("keep")
+        self.server.sessions["busy"]={"busy":True}
+        self.assertEqual(self.post("/api/reset",headers=admin)[0],409)
+        self.server.sessions.clear()
+        code,c=self.post("/api/reset",headers=admin)
+        self.assertEqual(code,200)
+        self.assertEqual(c["mode"],"hcc")
+        self.assertTrue(marker.exists())
     def test_revoke(self):
         _,j=self.post("/api/new",headers={"X-Admin":self.server.admin})
         self.assertEqual(self.post("/api/revoke",headers={"X-Admin":self.server.admin})[0],200)

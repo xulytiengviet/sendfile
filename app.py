@@ -113,6 +113,51 @@ class Server(ThreadingHTTPServer):
         self.data.mkdir(parents=True, exist_ok=True)
         self.scheme = "https" if config.cert else "http"
         self.url = f"{self.scheme}://{config.ip}:{self.server_port}"
+        self.initial = (config.ip, config.mode, self.data)
+        self.org = "SendFile LAN"
+    def settings(self):
+        return {"ip": self.cfg.ip, "mode": self.cfg.mode, "data": str(self.data),
+                "org": self.org, "port": self.server_port, "scheme": self.scheme,
+                "url": self.url, "detected_ip": local_ip(), "version": "0.2.0"}
+    def change_settings(self, body, reset=False):
+        with self.lock:
+            if any(s["busy"] for s in self.sessions.values()):
+                raise APIError("Đang truyền tệp; đợi hoàn tất rồi đổi cấu hình.", 409)
+            if reset:
+                ip, mode, data = self.initial
+                org = "SendFile LAN"
+                # Re-detect the current network rather than reuse an old startup IP.
+                ip = local_ip()
+            else:
+                raw = body.get("ip", "")
+                if not isinstance(raw, str):
+                    raise APIError("IPv4 không hợp lệ")
+                try:
+                    addr = ipaddress.IPv4Address(raw or local_ip())
+                    if not (addr.is_private or addr.is_link_local) or addr.is_multicast or addr.is_unspecified:
+                        raise ValueError()
+                    ip = str(addr)
+                except ValueError:
+                    raise APIError("Chỉ chấp nhận IPv4 nội bộ")
+                mode = body.get("mode")
+                org = body.get("org")
+                if mode not in ("home", "hcc") or not isinstance(org, str) or not org.strip() or len(org)>120:
+                    raise APIError("Chế độ hoặc tên địa điểm không hợp lệ")
+                org = org.strip()
+                # Keep the startup storage directory; browser profiles cannot redirect writes.
+                data = self.data
+            # Verify the requested LAN address belongs to this machine.
+            if not reset:
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                        probe.bind((ip, 0))
+                except OSError:
+                    raise APIError("IP chưa thuộc máy nhận. Kiểm tra ipconfig hoặc tự phát hiện.")
+            self.sessions.clear()
+            self.cfg.ip, self.cfg.mode, self.data, self.org = ip, mode, data, org
+            self.hosts = {"localhost", "127.0.0.1", ip}
+            self.url = f"{self.scheme}://{ip}:{self.server_port}"
+            return self.settings()
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
             self.shutdown_request(request)
@@ -151,7 +196,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def check_host(self):
         host = self.headers.get("Host", "").lower()
-        if host not in {f"{h}:{self.server.server_port}" for h in self.server.hosts}:
+        hosts = {f"{h}:{self.server.server_port}" for h in self.server.hosts}
+        if (self.server.scheme, self.server.server_port) in (("http",80),("https",443)):
+            hosts |= self.server.hosts
+        if host not in hosts:
             raise APIError("Host không hợp lệ", 403)
         if self.command == "POST":
             origin = self.headers.get("Origin")
@@ -204,11 +252,19 @@ class Handler(BaseHTTPRequestHandler):
                     self.local_admin()
                     html = (ROOT / "web/admin.html").read_text(encoding="utf-8").replace("__ADMIN__", self.server.admin)
                     return self.respond(200, html.encode(), "text/html; charset=utf-8")
+                if p == "/api/config":
+                    self.local_admin()
+                    with self.server.lock:
+                        return self.respond(200, self.server.settings())
                 if p in ("/send", "/style.css"):
                     name = "send.html" if p == "/send" else "style.css"
                     mime = "text/html" if p == "/send" else "text/css"
                     return self.respond(200, (ROOT / "web" / name).read_bytes(), mime+"; charset=utf-8")
                 raise APIError("Không tìm thấy", 404)
+            if p in ("/api/config", "/api/reset"):
+                self.local_admin(True)
+                body = self.body_json()
+                return self.respond(200, self.server.change_settings(body, reset=p=="/api/reset"))
             if p in ("/api/new", "/api/qr", "/api/revoke"):
                 self.local_admin(True)
                 body = self.body_json()
@@ -341,6 +397,7 @@ def main():
     p.add_argument("--cert", help="TLS certificate PEM")
     p.add_argument("--key", help="TLS private key PEM")
     p.add_argument("--bind", default="0.0.0.0", help="IPv4 interface to listen on")
+    p.add_argument("--open-browser", action="store_true", help="Mở cổng quản trị trên trình duyệt")
     args = p.parse_args()
     ipaddress.IPv4Address(args.ip)
     if bool(args.cert) != bool(args.key):
@@ -353,6 +410,9 @@ def main():
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
     print(f"Quản trị: {server.scheme}://127.0.0.1:{server.server_port}")
     print(f"LAN: {server.url} | {args.mode} | Inbox: {server.data}")
+    if args.open_browser:
+        import webbrowser
+        webbrowser.open(f"{server.scheme}://127.0.0.1:{server.server_port}/")
     if not args.cert:
         print("HTTP không mã hóa: chỉ dùng trên mạng tin cậy với dữ liệu không nhạy cảm.")
     try:

@@ -1,4 +1,4 @@
-# SendFile LAN · 0.1.0 Pilot
+# SendFile LAN · 0.2.0 Pilot
 
 Gửi ảnh, video và tài liệu trực tiếp từ điện thoại tới máy tính qua Wi-Fi/LAN bằng QR. Giao diện tiếng Việt, Navy, không tài khoản cloud. Lấy cảm hứng từ hai công cụ Python do người dùng cung cấp; không phân phối lại EXE hay mã nguồn gốc chưa xác nhận quyền.
 
@@ -25,8 +25,14 @@ Chọn IP thật bằng ipconfig; IP trong ví dụ không phải địa chỉ �
 HTTP không mã hóa và Wi-Fi chung không đồng nghĩa an toàn. Không dùng hồ sơ thật ở mạng công cộng khi chưa bảo mật. Chạy HTTPS với --cert cert.pem --key key.pem, chứng thư phải tin cậy trên cả điện thoại và máy nhận và có SAN đúng IP (hoặc triển khai DNS/reverse proxy phù hợp sau khi điều chỉnh cấu hình). Phân vùng khách, ACL chỉ tới máy nhận/cổng dịch vụ; không tắt cách ly mạng trên toàn hệ thống. Hạn chế tài khoản OS, ACL thư mục, antivirus, chính sách lưu/xóa, kiểm thử độc lập. Không tự động nộp hồ sơ lên cổng dịch vụ công, không phải hệ thống đã được chứng nhận. Chỉ thí điểm với dữ liệu giả cho tới khi được phê duyệt. 
 
 ## Website
-GitHub Pages dự kiến dùng thư mục docs/ (Settings > Pages > Deploy from a branch > main > /docs). Website mô phỏng không nhận tệp thật. WebApp thực chạy trên máy nhận.
+GitHub Pages dự kiến dùng thư mục docs/ (Settings > Pages > Deploy from a branch > main > /docs). Pages là cổng thiết lập hồ sơ địa điểm (localStorage riêng trình duyệt), mở dashboard localhost bằng điều hướng trực tiếp. Không gọi API LAN từ Pages, không lưu token, không tải hồ sơ. WebApp thực chạy trên máy nhận.
 
 ## Kiểm thử
 python -m unittest discover -s tests -v
 CI dự kiến trên Windows/Linux/macOS; xem Actions để kiểm tra kết quả thực tế. Bản pilot chưa tuyên bố Stable.
+
+## Cổng cấu hình v0.2
+- https://xulytiengviet.github.io/sendfile/ : nhập tên trạm, IPv4, port, HTTP/HTTPS và chế độ. Lưu một cấu hình tại trình duyệt; bấm Mở trạm để chuyển sang dashboard local. Thông số chỉ là đề xuất qua fragment, cần xác nhận Áp dụng trên máy nhận. Port/giao thức phải trùng tham số khởi động. Không có tự phát hiện LAN từ Pages.
+- start-windows.bat --open-browser : chạy và mở dashboard trực tiếp, không cần Internet sau khi cài dependency. Chế độ mặc định home; --mode hcc để khởi động HCC. Nếu cần đổi port/HTTPS/thư mục, dừng tiến trình rồi khởi động với tham số tương ứng.
+- Dashboard: đổi IP (phải thuộc máy nhận), mode và tên trạm tại chỗ. Áp dụng thu hồi toàn bộ QR; từ chối nếu có lượt truyền đang chạy. Cấu hình runtime không ghi vào đĩa. Reset trạm tự phát hiện IP hiện tại, khôi phục chế độ lúc khởi động, xóa token và giữ dữ liệu. Sau reset kiểm tra IP, đặc biệt khi dùng VPN/nhiều card mạng hoặc IP loopback. Reset ở Pages chỉ xóa cấu hình trình duyệt, không thu hồi token máy chủ; trước khi rời nơi cũ hãy reset tại dashboard hoặc dừng server. Nếu dùng TLS, chứng thư phải hợp lệ cho IP mới và localhost.
+- Không tự phát hiện đổi SSID: chủ động Reset khi đổi mạng. Không dùng IP cũ hoặc QR đã in. Cấu hình trình duyệt không chứa tên công dân, token hay thư mục dữ liệu.
